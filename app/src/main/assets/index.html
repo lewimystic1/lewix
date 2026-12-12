@@ -9,7 +9,12 @@
     -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
     font-family:system-ui,-apple-system,Roboto,sans-serif;color:#fff}
   canvas{position:fixed;left:0;top:0;width:100%;height:100%}
-  #label{position:fixed;left:0;right:0;text-align:center;font-size:14px;font-weight:500;
+  #banner{display:none;position:fixed;left:14px;right:66px;top:40px;
+    box-sizing:border-box;padding:10px 14px;border-radius:14px;background:#4aa3ff;color:#06121f;
+    font-size:13.5px;font-weight:600;text-align:center}
+  #szrow{display:none;align-items:center;gap:12px;padding:2px 18px 10px;font-size:13px;color:rgba(255,255,255,.75)}
+  #szrow input{flex:1}
+  #label{position:fixed;left:0;right:0;text-align:center;font-size:16px;font-weight:500;
     text-shadow:0 1px 4px rgba(0,0,0,.8);pointer-events:none;opacity:.9}
   #search{position:fixed;left:50%;transform:translateX(-50%);bottom:34px;width:76%;max-width:420px;
     box-sizing:border-box;padding:13px 20px;border-radius:26px;background:rgba(20,22,30,.55);
@@ -37,11 +42,13 @@
 <body>
 <canvas id="c"></canvas>
 <div id="label"></div>
+<div id="banner">Make Orbit Home your default home app — tap here</div>
 <div id="gear">&#9881;</div>
 <div id="search">Search apps…</div>
 
 <div id="ov">
   <div id="bar"><input id="q" placeholder="Search apps…" autocomplete="off"><div id="done">Done</div></div>
+  <div id="szrow"><span>Sphere size</span><input type="range" id="szr" min="60" max="140" step="2"></div>
   <div id="hint"></div>
   <div id="list"></div>
 </div>
@@ -56,6 +63,8 @@
   var labelEl = document.getElementById('label');
   var dpr = Math.min(window.devicePixelRatio || 1, 2);
   var W = 0, H = 0, cx = 0, cy = 0, R = 100, S = 32;
+  var sizeScale = 1;
+  try { var sv = parseFloat(localStorage.getItem('orbit.size')); if (sv >= 0.6 && sv <= 1.4) sizeScale = sv; } catch(e){}
 
   var apps = [], favIds = null, items = [];
   var mode = 'launch';
@@ -64,10 +73,11 @@
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr);
     ctx.setTransform(dpr,0,0,dpr,0,0);
-    R = Math.min(W*0.33, H*0.19);
-    S = Math.max(22, Math.min(46, R*0.36));
+    var baseR = Math.min(W*0.44, H*0.27) * sizeScale;
+    S = Math.max(30, Math.min(64, baseR*0.34));
+    R = Math.min(baseR, W/2 - S*0.75 - 4);      // keep the whole sphere on screen
     cx = W/2; cy = H*0.42;
-    labelEl.style.top = Math.round(cy + R + S + 14) + 'px';
+    labelEl.style.top = Math.round(cy + R + S + 18) + 'px';
   }
   window.addEventListener('resize', resize);
   resize();
@@ -198,7 +208,23 @@
   /* ---------- overlay: search / choose apps ---------- */
   var ov = document.getElementById('ov'), list = document.getElementById('list'),
       q = document.getElementById('q'), hint = document.getElementById('hint'),
-      done = document.getElementById('done'), ovOpen = false;
+      done = document.getElementById('done'), ovOpen = false,
+      szrow = document.getElementById('szrow'), szr = document.getElementById('szr'),
+      banner = document.getElementById('banner');
+  szr.addEventListener('input', function(){
+    sizeScale = parseInt(szr.value, 10)/100;
+    try { localStorage.setItem('orbit.size', String(sizeScale)); } catch(e){}
+    resize();
+  });
+
+  /* "make me the default home app" banner: shown until Android confirms it */
+  function checkDefault(){
+    var isDef = true;
+    try { if (typeof A.isDefault === 'function') isDef = !!A.isDefault(); } catch(e){}
+    banner.style.display = (isDef || ovOpen) ? 'none' : 'block';
+  }
+  window.checkDefault = checkDefault;
+  banner.addEventListener('click', function(){ try { A.makeDefault(); } catch(e){} });
   var pending = null;
 
   function openOv(m){
@@ -206,7 +232,10 @@
     pending = {}; favIds.forEach(function(id){ pending[id] = true; });
     q.value = '';
     done.textContent = (m === 'edit') ? 'Save' : 'Close';
+    szrow.style.display = (m === 'edit') ? 'flex' : 'none';
+    szr.value = Math.round(sizeScale*100);
     ov.style.display = 'flex';
+    banner.style.display = 'none';
     renderList();
     if (m === 'launch') setTimeout(function(){ q.focus(); }, 150);
   }
@@ -217,6 +246,7 @@
       buildSphere();
     }
     ovOpen = false; ov.style.display = 'none'; q.blur();
+    checkDefault();
   }
   function count(){ var c = 0; for (var k in pending) if (pending[k]) c++; return c; }
 
@@ -262,6 +292,7 @@
   window.goHome = function(){ if (ovOpen) closeOv(false); };
 
   loadApps();
+  checkDefault();
   requestAnimationFrame(frame);
 })();
 </script>

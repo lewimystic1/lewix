@@ -1,16 +1,20 @@
 package app.orbithome
 
 import android.app.Activity
+import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Base64
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -51,6 +55,7 @@ class MainActivity : Activity() {
         web.isVerticalScrollBarEnabled = false
         web.isHorizontalScrollBarEnabled = false
         web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true         // remembers the sphere-size slider
         web.settings.allowFileAccess = true          // needed for file:///android_asset
         web.settings.allowContentAccess = false
         web.addJavascriptInterface(Bridge(), "Android")
@@ -64,6 +69,18 @@ class MainActivity : Activity() {
             addDataScheme("package")
         }
         registerReceiver(pkgReceiver, f)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-check whether we are the default home app (hides/shows the banner).
+        web.evaluateJavascript("window.checkDefault && checkDefault()", null)
+    }
+
+    private fun amDefaultHome(): Boolean {
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val ri = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)
+        return ri?.activityInfo?.packageName == packageName
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -118,6 +135,33 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setFavs(json: String) {
             getSharedPreferences("orbit", MODE_PRIVATE).edit().putString("favs", json).apply()
+        }
+
+        @JavascriptInterface
+        fun isDefault(): Boolean = amDefaultHome()
+
+        /** Asks Android to make Orbit Home the default home app. */
+        @JavascriptInterface
+        fun makeDefault() {
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        val rm = getSystemService(RoleManager::class.java)
+                        if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                            !rm.isRoleHeld(RoleManager.ROLE_HOME)
+                        ) {
+                            startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 42)
+                            return@runOnUiThread
+                        }
+                    }
+                    startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
         }
 
         @JavascriptInterface
